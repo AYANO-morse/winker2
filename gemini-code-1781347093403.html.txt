@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>高密度LED情報板システム（矢印10秒超スロースクロール版）</title>
+<style>
+  body { 
+    background: #060606; 
+    display: flex; 
+    flex-direction: column; 
+    align-items: center; 
+    justify-content: center; 
+    min-height: 100vh; 
+    margin: 0; 
+    overflow: hidden;
+    font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+    user-select: none;
+  }
+
+  /* メインディスプレイボード */
+  .display-board {
+    width: 98%;
+    max-width: 1500px;
+    background: #0f0f0f;
+    padding: 30px; 
+    border-radius: 20px;
+    box-shadow: inset 0 4px 20px rgba(0,0,0,0.9), 0 30px 60px rgba(0,0,0,0.8);
+    display: flex;
+    flex-direction: column;
+    gap: 30px; 
+  }
+
+  /* 上段：電光掲示板 */
+  .ticker-container {
+    width: 100%;
+    background-color: #000;
+    border: 2px solid #1a1a1a;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  
+  #board { 
+    background: #000; 
+    width: 100%; 
+    height: 220px; 
+    display: block;
+  }
+
+  /* 下段：左右のウインカー */
+  .indicator-board {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 100px; 
+    width: 100%;
+  }
+
+  .lamp-box {
+    flex: 1; 
+    display: flex;
+    flex-direction: column;
+  }
+
+  .indicator-canvas {
+    background-color: #010101;
+    border-radius: 6px;
+    width: 100%; 
+    height: auto;
+    filter: drop-shadow(0 0 15px rgba(255, 130, 0, 0.25));
+  }
+
+  /* コントロールパネル */
+  #controls {
+    width: 95%;
+    max-width: 950px;
+    margin-top: 25px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    z-index: 10;
+    align-items: center;
+  }
+
+  .btn-group {
+    display: flex;
+    gap: 12px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .text-input-group {
+    display: flex;
+    width: 100%;
+    gap: 10px;
+    max-width: 700px;
+  }
+
+  input[type="text"] {
+    flex: 1;
+    background: #1c1c1c;
+    border: 2px solid #333;
+    border-radius: 10px;
+    padding: 12px 20px;
+    color: #fff;
+    font-size: 16px;
+    outline: none;
+    box-sizing: border-box;
+  }
+
+  input[type="text"]:focus { border-color: #00eeee; }
+
+  button { 
+    flex: 1;
+    max-width: 160px;
+    background: linear-gradient(180deg, #222, #161616);
+    color: #888;
+    border: 2px solid #333; 
+    padding: 15px 0; 
+    font-size: 16px; 
+    font-weight: bold; 
+    border-radius: 12px; 
+    cursor: pointer; 
+    outline: none;
+    box-sizing: border-box;
+    transition: all 0.2s ease;
+    letter-spacing: 1px;
+  }
+  button:hover { color: #fff; border-color: #555; }
+
+  /* 特殊ボタンカラー */
+  #submitBtn { background: #008080; color: white; border: none; max-width: 90px; padding: 12px 0; border-radius: 10px; }
+  #clearBtn { background: #441111; color: #ff8888; border: 1px solid #662222; max-width: 90px; padding: 12px 0; border-radius: 10px; }
+
+  /* 掲示板緊急ボタンのON状態（赤） */
+  button.active-status {
+    border-color: #ff3b30; color: #ff3b30;
+    background: linear-gradient(180deg, #3a0d0d, #1a0505);
+    box-shadow: 0 0 15px rgba(255, 59, 48, 0.3);
+  }
+
+  /* ウインカーボタンのON状態（アンバー） */
+  button.active-winker {
+    border-color: #ff8c00; color: #ff8c00;
+    background: linear-gradient(180deg, #261600, #120b00);
+    box-shadow: 0 0 15px rgba(255, 140, 0, 0.3);
+  }
+</style>
+</head>
+<body>
+
+<div class="display-board">
+    <div class="ticker-container">
+        <canvas id="board"></canvas>
+    </div>
+
+    <div class="indicator-board">
+        <div class="lamp-box">
+            <canvas id="leftIndicator" class="indicator-canvas"></canvas>
+        </div>
+        <div class="lamp-box">
+            <canvas id="rightIndicator" class="indicator-canvas"></canvas>
+        </div>
+    </div>
+</div>
+
+<div id="controls">
+  
+  <div class="text-input-group">
+    <input type="text" id="textInput" placeholder="通常時に流すメッセージを入力..." maxlength="100">
+    <button id="submitBtn">更新</button>
+    <button id="clearBtn">クリア</button>
+  </div>
+
+  <div class="btn-group">
+    <button id="btnAccident">事故</button>
+    <button id="btnFailure">故障</button>
+    <button id="btnLeftSign">左</button>
+    <button id="btnRightSign">右</button>
+  </div>
+
+  <div class="btn-group">
+    <button id="btnLeftWinker">LEFT</button>
+    <button id="btnHazardWinker">HAZARD</button>
+    <button id="btnRightWinker">RIGHT</button>
+  </div>
+
+</div>
+
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+const leftCanvas = document.getElementById('leftIndicator');
+const rightCanvas = document.getElementById('rightIndicator');
+const ctxL = leftCanvas.getContext('2d');
+const ctxR = rightCanvas.getContext('2d');
+
+// ボタン要素の取得
+const textInput = document.getElementById('textInput');
+const submitBtn = document.getElementById('submitBtn'); 
+const clearBtn = document.getElementById('clearBtn');   
+
+const btnAccident = document.getElementById('btnAccident'); 
+const btnFailure = document.getElementById('btnFailure');   
+const btnLeftSign = document.getElementById('btnLeftSign');   
+const btnRightSign = document.getElementById('btnRightSign'); 
+
+const btnLeftWinker = document.getElementById('btnLeftWinker');   
+const btnHazardWinker = document.getElementById('btnHazardWinker'); 
+const btnRightWinker = document.getElementById('btnRightWinker'); 
+
+// --- システム内部ステート ---
+let userMessage = "電光掲示板へようこそ"; // 通常スクロール文字
+let selectedStatus = null;              // '事故' or '故障'
+let selectedDir = null;                 // '左' or '右'
+let winkerMode = null;                  // 'LEFT', 'HAZARD', 'RIGHT'
+
+// アニメーション用変数
+let normalX = 0;
+let fontSize = 120;
+let arrowFontSize = 220;                // 矢印専用の巨大サイズ
+let phase = 'TEXT';                     // 'TEXT' (2秒表示) or 'ARROW' (10秒矢印)
+let phaseTimer = 0;
+let arrowX = 0;
+
+let indicatorProgress = 0;
+const indicatorSpeed = 1 / 60; 
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = 220; 
+  leftCanvas.width = 4000; leftCanvas.height = 140;
+  rightCanvas.width = 4000; rightCanvas.height = 140;
+  normalX = canvas.width / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- 通常文字操作 ---
+submitBtn.addEventListener('click', () => {
+  if (textInput.value.trim() !== "") {
+    userMessage = textInput.value.trim();
+    textInput.value = "";
+    textInput.blur();
+    normalX = canvas.width;
+  }
+});
+clearBtn.addEventListener('click', () => { userMessage = ""; });
+textInput.addEventListener('keydown', e => { if(e.key === "Enter") submitBtn.click(); });
+
+// --- 掲示板用：状態選択ボタン（事故・故障） ---
+btnAccident.addEventListener('click', () => { toggleStatus('事故'); });
+btnFailure.addEventListener('click', () => { toggleStatus('故障'); });
+
+function toggleStatus(status) {
+  selectedStatus = (selectedStatus === status) ? null : status;
+  resetCycle();
+}
+
+// --- 掲示板用：方向選択ボタン（左・右） ---
+btnLeftSign.addEventListener('click', () => { toggleDirection('左'); });
+btnRightSign.addEventListener('click', () => { toggleDirection('右'); });
+
+function toggleDirection(dir) {
+  selectedDir = (selectedDir === dir) ? null : dir;
+  resetCycle();
+}
+
+function resetCycle() {
+  phase = 'TEXT';
+  phaseTimer = 0;
+  if (selectedDir) {
+    arrowX = (selectedDir === '左') ? canvas.width : -750;
+  }
+  updateUI();
+}
+
+// --- 独立ウインカーボタン（LEFT・HAZARD・RIGHT） ---
+btnLeftWinker.addEventListener('click', () => { toggleWinker('LEFT'); });
+btnHazardWinker.addEventListener('click', () => { toggleWinker('HAZARD'); });
+btnRightWinker.addEventListener('click', () => { toggleWinker('RIGHT'); });
+
+function toggleWinker(mode) {
+  winkerMode = (winkerMode === mode) ? null : mode;
+  updateUI();
+}
+
+function updateUI() {
+  btnAccident.classList.toggle('active-status', selectedStatus === '事故');
+  btnFailure.classList.toggle('active-status', selectedStatus === '故障');
+  btnLeftSign.classList.toggle('active-status', selectedDir === '左');
+  btnRightSign.classList.toggle('active-status', selectedDir === '右');
+
+  btnLeftWinker.classList.toggle('active-winker', winkerMode === 'LEFT');
+  btnHazardWinker.classList.toggle('active-winker', winkerMode === 'HAZARD');
+  btnRightWinker.classList.toggle('active-winker', winkerMode === 'RIGHT');
+}
+
+// --- 📟 掲示板描画メインロジック ---
+function drawBoard() {
+  ctx.fillStyle = 'black';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.textBaseline = "middle";
+
+  // 1. 【通常状態】状態（事故/故障）も 方向（左/右）も選ばれていない時 ➡ 文字が水色で流れる
+  if (!selectedStatus && !selectedDir) {
+    if (!userMessage) return;
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    ctx.fillStyle = "#00eeee"; 
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = "#00eeee";
+    
+    ctx.fillText(userMessage, normalX, canvas.height / 2);
+    normalX -= 6;
+    const tw = ctx.measureText(userMessage).width;
+    if (normalX < -tw) normalX = canvas.width;
+    return;
+  }
+
+  // 2. 【片方だけ状態】状態か方向のどちらか片方しか選ばれていない時は、それを赤色で中央に固定表示
+  ctx.fillStyle = "#ff2200"; 
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = "#ff2200";
+
+  if (selectedStatus && !selectedDir) {
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    const tw = ctx.measureText(selectedStatus).width;
+    ctx.fillText(selectedStatus, canvas.width / 2 - tw / 2, canvas.height / 2);
+    return;
+  }
+  if (!selectedStatus && selectedDir) {
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    const textStr = (selectedDir === '左') ? "左を走れ" : "右を走れ";
+    const tw = ctx.measureText(textStr).width;
+    ctx.fillText(textStr, canvas.width / 2 - tw / 2, canvas.height / 2);
+    return;
+  }
+
+  // 3. 【両方選択・完全連動モード】「状態」と「方向」が両方揃った時 ➡ 2秒赤文字 ⇄ 10秒矢印のループ
+  phaseTimer++;
+
+  if (phase === 'TEXT') {
+    // 【前半】：選んだ「事故」または「故障」を赤色で2秒間（120フレーム）固定表示
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    const tw = ctx.measureText(selectedStatus).width;
+    ctx.fillText(selectedStatus, canvas.width / 2 - tw / 2, canvas.height / 2);
+
+    if (phaseTimer >= 120) {
+      phase = 'ARROW';
+      phaseTimer = 0;
+      arrowX = (selectedDir === '左') ? canvas.width : -750;
+    }
+
+  } else if (phase === 'ARROW') {
+    // 【後半】：💡超ドデカサイズ（220px）で、なんとたっぷり10秒間（600フレーム）かけて優雅に1往復流す
+    ctx.font = `bold ${arrowFontSize}px sans-serif`;
+    const arrows = (selectedDir === '左') ? "＜＜＜＜＜" : "＞＞＞＞＞";
+    ctx.fillText(arrows, arrowX, canvas.height / 2 + 10); 
+
+    // 💡 速度調整：10秒（600フレーム）で「画面幅 ＋ 矢印の幅750px」をまるまる走破する超スロースピード
+    const travelDistance = canvas.width + 750;
+    const arrowSpeed = travelDistance / 600; // 600フレームかけて端から端まで移動
+
+    if (selectedDir === '左') {
+      arrowX -= arrowSpeed;
+    } else {
+      arrowX += arrowSpeed;
+    }
+
+    // 10秒（600フレーム）経過したら強制的に文字フェーズに戻る
+    if (phaseTimer >= 600) {
+      phase = 'TEXT';
+      phaseTimer = 0;
+    }
+  }
+}
+
+// --- ウインカー描画ロジック（掲示板とは100%別個に動く） ---
+function drawIndicator(ctxTarget, isLeft, isActive) {
+  const w = ctxTarget.canvas.width;
+  const h = ctxTarget.canvas.height;
+  ctxTarget.clearRect(0, 0, w, h);
+
+  let activeWidth = 0;
+  if (isActive && indicatorProgress < 0.75) {
+    activeWidth = (indicatorProgress / 0.75) * w;
+  }
+
+  ctxTarget.fillStyle = '#161616';
+  ctxTarget.fillRect(0, 0, w, h);
+
+  if (isActive && activeWidth > 0) {
+    const gradient = ctxTarget.createLinearGradient(0, 0, w, 0);
+    if (isLeft) {
+      gradient.addColorStop(0, '#ff6000'); gradient.addColorStop(0.5, '#ff7c00'); gradient.addColorStop(1, '#ff9000');
+    } else {
+      gradient.addColorStop(0, '#ff9000'); gradient.addColorStop(0.5, '#ff7c00'); gradient.addColorStop(1, '#ff6000');
+    }
+    ctxTarget.fillStyle = gradient;
+
+    if (isLeft) {
+      ctxTarget.fillRect(w - activeWidth, 0, activeWidth, h);
+    } else {
+      ctxTarget.fillRect(0, 0, activeWidth, h);
+    }
+    ctxTarget.shadowBlur = 18;
+    ctxTarget.shadowColor = '#ff7c00';
+  }
+}
+
+// --- メインループ ---
+function animate() {
+  drawBoard();
+
+  let leftActive = (winkerMode === 'HAZARD' || winkerMode === 'LEFT');
+  let rightActive = (winkerMode === 'HAZARD' || winkerMode === 'RIGHT');
+
+  if (leftActive || rightActive) {
+    indicatorProgress += indicatorSpeed;
+    if (indicatorProgress > 1.0) indicatorProgress = 0;
+  } else {
+    indicatorProgress = 0;
+  }
+
+  drawIndicator(ctxL, true, leftActive);
+  drawIndicator(ctxR, false, rightActive);
+
+  requestAnimationFrame(animate);
+}
+
+animate();
+</script>
+
+</body>
+</html>
